@@ -1,16 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { DEFAULT_CONFIG } from '../src/config.mjs';
+import { DEFAULT_CONFIG, validateConfig } from '../src/config.mjs';
+import { resolveModel } from '../src/models.mjs';
 
 const run = promisify(execFile);
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const readme = await readFile(join(root, 'README.md'), 'utf8');
+const skill = await readFile(join(root, 'skill', 'SKILL.md'), 'utf8');
+const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
 function section(heading) {
   const start = readme.indexOf(`\n${heading}\n`);
@@ -53,6 +56,12 @@ test('the README install and skill commands work from an empty home folder', asy
   const install = firstCommands(section('## Install'));
   const download = /^(npm install -g.*) (\S+)$/m;
   const [, command, source] = install.match(download);
+  const repository = manifest.repository.url.replace(/^git\+|\.git$/g, '');
+  assert.ok(
+    [`${repository}/archive/refs/heads/main.tar.gz`, manifest.name].includes(source),
+    `unexpected install source ${source}`,
+  );
+  assert.ok(skill.includes(`\n${command} ${source}\n`), 'SKILL.md has a different install line');
   // npm 12 refuses to install from a web address without this option.
   if (source.startsWith('https:')) assert.match(command, / --allow-remote=root$/);
 
@@ -74,9 +83,61 @@ test('the README install and skill commands work from an empty home folder', asy
   for (const provider of DEFAULT_CONFIG.providers) {
     assert.ok(installed.stdout.includes(`○ ${provider.id}\t`), `check does not list ${provider.id}`);
   }
-  const skill = await readFile(join(root, 'skill', 'SKILL.md'), 'utf8');
   for (const folder of ['.claude', '.agents']) {
     assert.equal(await readFile(join(home, folder, 'skills', 'free-llm', 'SKILL.md'), 'utf8'), skill);
+  }
+});
+
+test('the skill commands leave a linked checkout alone once the old link is removed', async (t) => {
+  for (const [heading, folder] of [
+    ['### Use it as a Claude Code skill', '.claude'],
+    ['### Use it as a Codex skill', '.agents'],
+  ]) {
+    // Arrange: an older install linked the skill folder to a checkout.
+    const directory = await scratch(t);
+    const checkout = join(directory, 'checkout');
+    const installed = join(directory, folder, 'skills', 'free-llm');
+    await mkdir(checkout);
+    await writeFile(join(checkout, 'SKILL.md'), 'local edit');
+    await mkdir(dirname(installed), { recursive: true });
+    await symlink(checkout, installed);
+    const text = section(heading);
+    const unlink = text.match(/`(rm ~\/[^`]+)`/)?.[1];
+    assert.ok(unlink, `${heading} does not say how to remove an old link`);
+    const copy = firstCommands(text).replace(/"\$\(npm root -g\)\/free-llm-skill/, `"${root}`);
+
+    // Act
+    await run('/bin/sh', ['-ec', `${unlink}\n${copy}`], { env: { ...process.env, HOME: directory } });
+
+    // Assert
+    assert.equal(await readFile(join(checkout, 'SKILL.md'), 'utf8'), 'local edit');
+    assert.equal(await readFile(join(installed, 'SKILL.md'), 'utf8'), skill);
+  }
+});
+
+test('the setup advice keeps OpenRouter on free models', () => {
+  const configuration = section('## Configuration');
+  const note = (name) => configuration.match(new RegExp(`^- \\*\\*${name}:[\\s\\S]*?(?=\\n- |\\n\\n)`, 'm'))[0];
+  const example = JSON.parse(configuration.match(/```json\n([\s\S]*?)```/)[1]);
+  const config = validateConfig(example, { env: { OPENROUTER_API_KEY: 'not-real' } });
+
+  // `add` can test and save a paid model, so neither guide may send people there.
+  assert.doesNotMatch(section('## Install'), /free-llm add (openrouter|--all)/);
+  assert.match(skill, /Do not suggest\s+`add` for OpenRouter/);
+  assert.match(note('OpenRouter'), /by hand/);
+  // An alias bypasses the models list, so the note has to cover both settings.
+  assert.match(note('OpenRouter'), /"models": \["\*:free"\]/);
+  assert.match(note('OpenRouter'), /aliases\.cheap-fast\.openrouter/);
+  assert.match(resolveModel(config, 'cheap-fast').candidates[0].model, /:free$/);
+  assert.equal(resolveModel(config, 'example/paid-model').ok, false);
+  // `add` rejects the incomplete Cloudflare address and saves nothing to edit.
+  assert.match(note('Cloudflare'), /by hand/);
+});
+
+test('the README example uses no model the providers have withdrawn', () => {
+  const example = section('## Configuration').match(/```json\n([\s\S]*?)```/)[1];
+  for (const withdrawn of ['llama-3.3-70b-instruct:free', 'llama-3.1-8b-instant']) {
+    assert.ok(!example.includes(withdrawn), `${withdrawn} is no longer served`);
   }
 });
 
@@ -101,9 +162,8 @@ test('the README limits table matches the built-in catalogue and marks unconfirm
 
 test('check:publishable ignores git worktree metadata but still finds a private path', async (t) => {
   const directory = await scratch(t);
-  const { scripts } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const privatePath = ['', 'Users', 'example', 'project'].join('/');
-  const check = () => run('/bin/sh', ['-c', scripts['check:publishable']], { cwd: directory });
+  const check = () => run('/bin/sh', ['-c', manifest.scripts['check:publishable']], { cwd: directory });
 
   await writeFile(join(directory, '.git'), `gitdir: ${privatePath}/.git/worktrees/one\n`);
   await check();

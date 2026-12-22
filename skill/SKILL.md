@@ -23,7 +23,11 @@ npm install -g --allow-remote=root https://github.com/jhammant/free-llm-skill/ar
 ```
 
 The user then adds each key with `free-llm add <provider>` in their own terminal,
-where the key stays hidden. Never ask for a key in the conversation.
+where the key stays hidden. Never ask for a key in the conversation. Do not suggest
+`add` for OpenRouter, where it can test and save a paid model, or for Cloudflare,
+where it cannot work without an account id. `add --all` includes both. The
+[configuration notes](https://github.com/jhammant/free-llm-skill#configuration)
+show how to write those entries by hand.
 
 ## Inspect before routing work
 

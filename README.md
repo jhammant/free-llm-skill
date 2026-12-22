@@ -1,10 +1,9 @@
 # free-llm
 
-**Every free LLM tier is too small to be useful on its own.** Groq gives you
-1,000 requests a day on its bigger models. OpenRouter, reportedly 50. Gemini's
-numbers aren't published any more. Individually they're toys — so you end up
-either paying, or hand-rolling key rotation and getting your accounts banned for
-it.
+**Every free LLM tier is too small to be useful on its own.** Groq lists
+100 requests a day for each model. OpenRouter, reportedly 50. Gemini's numbers
+aren't published any more. Individually they're toys — so you end up either
+paying, or hand-rolling key rotation and getting your accounts banned for it.
 
 `free-llm` pools them behind **one local OpenAI-compatible endpoint** and
 schedules requests so no provider's published limit is ever exceeded. One honest
@@ -41,16 +40,18 @@ free-llm check
 free-llm serve
 ```
 
-The proxy is now at `http://127.0.0.1:8080/v1`. Add more providers in the same
-way, such as `free-llm add openrouter`. The [Configuration](#configuration) table
-lists them all. Run the install line again to update.
+The proxy is now at `http://127.0.0.1:8080/v1`. [Configuration](#configuration)
+lists the other providers. Read the notes there before you add one or start a long
+run: Groq's limits have dropped, some providers need an extra step, and OpenRouter
+can charge an account that has credit. Run the install line again to update.
 
 ### Use it as a Claude Code skill
 
 The skill teaches Claude Code when to use the free pool and how to check its
 budget. Install `free-llm` as above. If you already have a skill called
-`free-llm`, move it aside, because this replaces it. Then copy the skill into
-place:
+`free-llm`, move it aside, because this replaces it. If that folder is a link to a
+checkout, remove the link first with `rm ~/.claude/skills/free-llm`, or the copy
+overwrites the file in the checkout. Then copy the skill into place:
 
 ```sh
 mkdir -p ~/.claude/skills/free-llm
@@ -63,7 +64,9 @@ job on free models.
 ### Use it as a Codex skill
 
 It is the same file in a different folder, and again it replaces any skill already
-there:
+there. This README used to suggest linking the folder to a checkout. If you did
+that, remove the link first with `rm ~/.agents/skills/free-llm`, or the copy
+overwrites the file in the checkout.
 
 ```sh
 mkdir -p ~/.agents/skills/free-llm
@@ -177,17 +180,27 @@ documentation on 27 July 2026. **Unverified** means it was not confirmed there.
 | OVHcloud AI Endpoints | `ovh` | `OVH_API_KEY` | 2 | 100 (assumed) | — |
 | Mistral La Plateforme | `mistral` | `MISTRAL_API_KEY` | 60 (unverified) | 100 (assumed) | 1 (unverified) |
 
-- **Groq:** limits differ by model. The daily figure is for its bigger models.
-- **OpenRouter:** the built-in entry accepts every model, including paid ones. Set
-  `"models": ["*:free"]`, as in the example below, to stay on free models.
-- **Cloudflare:** the free allowance is 10,000 Neurons a day, a unit of compute
-  rather than requests. Set `baseUrl` to
-  `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`.
+- **Groq:** on 22 December 2026 its page listed lower limits than the built-in
+  ones: 10 RPM, 100 RPD and 8,000 TPM for its main chat models. After
+  `free-llm add groq`, change `limits` in the registry to match.
+- **OpenRouter:** write this entry by hand, as in the example below. `free-llm add`
+  sends a one-token test request to a model that may be paid, then saves that model
+  as `cheap-fast`. To stay on free models you need both settings:
+  `"models": ["*:free"]`, and a current `:free` model in
+  `aliases.cheap-fast.openrouter`, because an alias ignores the `models` list. If
+  you have already run `add`, change both. Free models come and go;
+  `free-llm models --provider openrouter --free-only` lists the current ones.
+- **Cloudflare:** write this entry by hand too. `free-llm add` cannot test the key
+  without your account id, so it saves nothing. Set `baseUrl` to
+  `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`. The free
+  allowance is 10,000 Neurons a day, a unit of compute rather than requests.
 - **GitHub Models and Mistral:** the built-in TPM is too small for any request to
   fit. Set `tpm` to your account's figure, or to `null` if it has none.
-- **Key pages:** `free-llm add` knows the key page for Groq, OpenRouter and
-  Mistral. For the others, create a key on the provider's site and run
-  `free-llm add <name> --no-open`.
+- **Accounts with credit or a card:** whichever provider you add, check that the
+  `cheap-fast` model saved in the registry is one you get for free.
+- **Key pages:** `free-llm add` opens the key page for Groq and Mistral. For the
+  rest, apart from OpenRouter and Cloudflare, create a key on the provider's site
+  and run `free-llm add <name> --no-open`.
 
 An example registry:
 
@@ -208,15 +221,15 @@ An example registry:
       "provider": "groq",
       "baseUrl": "https://api.groq.com/openai/v1",
       "apiKeyEnv": "GROQ_API_KEY",
-      "limits": { "rpm": 30, "rpd": 1000, "tpm": 6000 },
-      "models": ["llama-3.1-8b-instant"],
+      "limits": { "rpm": 10, "rpd": 100, "tpm": 8000 },
+      "models": ["openai/gpt-oss-20b"],
       "supportsEmbeddings": false
     }
   ],
   "aliases": {
     "cheap-fast": {
-      "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
-      "groq": "llama-3.1-8b-instant"
+      "openrouter": "google/gemma-4-31b-it:free",
+      "groq": "openai/gpt-oss-20b"
     }
   }
 }
@@ -256,7 +269,9 @@ After one cheap validation completion, `add` stores only the environment
 variable name in the `0600` registry and prints an `export` template. Put the
 key in the named environment variable yourself. `add --all` saves each
 successfully validated provider atomically, so an interruption can be resumed
-without losing earlier work.
+without losing earlier work. It includes OpenRouter, which can
+[charge an account that has credit](#configuration); press Enter to skip a
+provider.
 
 `free-llm probe <provider>` carefully measures RPM with one-token completions.
 It ramps gradually, stops on the first 429, honors `Retry-After`, and has a hard
