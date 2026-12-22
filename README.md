@@ -1,9 +1,10 @@
 # free-llm
 
 **Every free LLM tier is too small to be useful on its own.** Groq gives you
-1,000 requests a day on its bigger models. OpenRouter, 50. Gemini's numbers
-aren't published any more. Individually they're toys — so you end up either
-paying, or hand-rolling key rotation and getting your accounts banned for it.
+1,000 requests a day on its bigger models. OpenRouter, reportedly 50. Gemini's
+numbers aren't published any more. Individually they're toys — so you end up
+either paying, or hand-rolling key rotation and getting your accounts banned for
+it.
 
 `free-llm` pools them behind **one local OpenAI-compatible endpoint** and
 schedules requests so no provider's published limit is ever exceeded. One honest
@@ -17,6 +18,63 @@ $ free-llm check
 $ free-llm probe openrouter
 ✓ no 429 at or below 21 requests; observed RPM 20
 ```
+
+## Install
+
+You need Node 18 or newer. There is nothing else to install and no repository to
+clone.
+
+```sh
+npm install -g --allow-remote=root https://github.com/jhammant/free-llm-skill/archive/refs/heads/main.tar.gz
+free-llm check
+```
+
+npm 12 and later need `--allow-remote=root` to install from a web address.
+
+`check` lists every provider and skips the ones you have no key for yet. Add a
+key, then start the proxy:
+
+```sh
+free-llm add groq                      # opens the key page, tests the key you paste
+export GROQ_API_KEY='<paste key here>' # put this in your shell profile too
+free-llm check
+free-llm serve
+```
+
+The proxy is now at `http://127.0.0.1:8080/v1`. Add more providers in the same
+way, such as `free-llm add openrouter`. The [Configuration](#configuration) table
+lists them all. Run the install line again to update.
+
+### Use it as a Claude Code skill
+
+The skill teaches Claude Code when to use the free pool and how to check its
+budget. Install `free-llm` as above. If you already have a skill called
+`free-llm`, move it aside, because this replaces it. Then copy the skill into
+place:
+
+```sh
+mkdir -p ~/.claude/skills/free-llm
+cp "$(npm root -g)/free-llm-skill/skill/SKILL.md" ~/.claude/skills/free-llm/
+```
+
+Start a new Claude Code session and type `/free-llm`, or ask it to run a batch
+job on free models.
+
+### Use it as a Codex skill
+
+It is the same file in a different folder, and again it replaces any skill already
+there:
+
+```sh
+mkdir -p ~/.agents/skills/free-llm
+cp "$(npm root -g)/free-llm-skill/skill/SKILL.md" ~/.agents/skills/free-llm/
+```
+
+Start a new Codex conversation and type `$free-llm`.
+
+After updating `free-llm`, copy the skill again.
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -40,19 +98,12 @@ the first 429 and records the real ceiling, which then overrides config. It
 never probes a *daily* limit — discovering an RPD cap means burning a day's
 allowance to learn a number.
 
-Realistic aggregate is **roughly 60–150 requests/minute** across five free tiers:
-good for overnight batch, not real-time scale. Daily caps bind long before
-per-minute ones, so plan around the daily budget, not the RPM sum.
+A realistic aggregate is **roughly 60–150 requests/minute** across five free
+tiers: good for overnight batch, not real-time scale. That is an estimate, not a
+measurement. Daily caps bind long before per-minute ones, so plan around the
+daily budget, not the RPM sum.
 
-## Install
-
-Node 18 or newer is required. There are no runtime dependencies.
-
-```sh
-npm link
-free-llm check
-free-llm serve
-```
+## Commands
 
 The server binds to `127.0.0.1:8080` by default:
 
@@ -103,18 +154,42 @@ latency, status, and outcome under `~/.local/state/free-llm/requests.jsonl`.
 
 ## Configuration
 
-The registry is `~/.config/free-llm/providers.json`. A missing file uses the
-built-in starting configuration for OpenRouter, Groq, Google AI Studio,
-Cerebras, and Mistral. Providers whose named environment variable is unset are
-skipped.
+The registry is `~/.config/free-llm/providers.json`. Until that file exists, all
+the built-in providers below are used. `free-llm add` creates it, and from then on
+only the providers in the file are used. Providers whose named environment
+variable is unset are skipped.
 
-| Provider | Key environment variable | RPM | RPD | TPM | Configured models |
-|---|---|---:|---:|---:|---|
-| OpenRouter | `OPENROUTER_API_KEY` | 20 | 50 | — | `*:free` |
-| Groq | `GROQ_API_KEY` | 30 | 14,400 | 6,000 | `llama-3.1-8b-instant` |
-| Google AI Studio | `GOOGLE_AI_API_KEY` | 10 | 250 | 250,000 | `gemini-2.5-flash-lite`, `gemini-embedding-001` |
-| Cerebras | `CEREBRAS_API_KEY` | 30 | 14,400 | 60,000 | `llama3.1-8b` |
-| Mistral | `MISTRAL_API_KEY` | 1 | 100 | 1,000 | `mistral-small-latest`, `mistral-embed` |
+These are the built-in limits. A plain number was confirmed in the provider's own
+documentation on 27 July 2026. **Unverified** means it was not confirmed there.
+**Assumed** means the provider publishes no figure, so this is a cautious guess.
+
+| Provider | Name for `free-llm add` | Key environment variable | RPM | RPD | TPM |
+|---|---|---|---:|---:|---:|
+| GroqCloud | `groq` | `GROQ_API_KEY` | 30 | 1,000 | 6,000 (unverified) |
+| NVIDIA NIM | `nvidia` | `NVIDIA_API_KEY` | 40 (unverified) | 100 (assumed) | — |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | 20 (unverified) | 50 (unverified) | — |
+| Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_TOKEN` | 300 | 10,000 | — |
+| GitHub Models | `github-models` | `GITHUB_TOKEN` | 15 | 150 | 8 (unverified) |
+| Google AI Studio | `gemini` | `GOOGLE_AI_API_KEY` | 5 (assumed) | 100 (assumed) | — |
+| Z.AI / Zhipu GLM | `zai` | `ZAI_API_KEY` | 5 (assumed) | 100 (assumed) | — |
+| ModelScope | `modelscope` | `MODELSCOPE_API_KEY` | 5 (assumed) | 2,000 | — |
+| SambaNova Cloud | `sambanova` | `SAMBANOVA_API_KEY` | 20 (unverified) | 20 (unverified) | 200,000 (unverified) |
+| OVHcloud AI Endpoints | `ovh` | `OVH_API_KEY` | 2 | 100 (assumed) | — |
+| Mistral La Plateforme | `mistral` | `MISTRAL_API_KEY` | 60 (unverified) | 100 (assumed) | 1 (unverified) |
+
+- **Groq:** limits differ by model. The daily figure is for its bigger models.
+- **OpenRouter:** the built-in entry accepts every model, including paid ones. Set
+  `"models": ["*:free"]`, as in the example below, to stay on free models.
+- **Cloudflare:** the free allowance is 10,000 Neurons a day, a unit of compute
+  rather than requests. Set `baseUrl` to
+  `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`.
+- **GitHub Models and Mistral:** the built-in TPM is too small for any request to
+  fit. Set `tpm` to your account's figure, or to `null` if it has none.
+- **Key pages:** `free-llm add` knows the key page for Groq, OpenRouter and
+  Mistral. For the others, create a key on the provider's site and run
+  `free-llm add <name> --no-open`.
+
+An example registry:
 
 ```json
 {
@@ -133,7 +208,7 @@ skipped.
       "provider": "groq",
       "baseUrl": "https://api.groq.com/openai/v1",
       "apiKeyEnv": "GROQ_API_KEY",
-      "limits": { "rpm": 30, "rpd": 14400, "tpm": 6000 },
+      "limits": { "rpm": 30, "rpd": 1000, "tpm": 6000 },
       "models": ["llama-3.1-8b-instant"],
       "supportsEmbeddings": false
     }
@@ -157,18 +232,17 @@ is rejected. Keys are never written to state, logs, errors, health output, or
 JSON CLI output.
 
 Provider limits change, differ by model, and can be account-specific. The
-built-in limits are conservative starting points, not a substitute for the
-limits displayed for your account. Check and update them before a long run:
+built-in limits are starting points, not a substitute for the limits displayed
+for your account. Check and update them before a long run:
 
 - [OpenRouter free-model limits](https://openrouter.ai/docs/faq)
 - [Groq rate limits](https://console.groq.com/docs/rate-limits)
 - [Google Gemini API rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
-- [Cerebras rate limits](https://inference-docs.cerebras.ai/support/rate-limits)
 - [Mistral usage and limits](https://docs.mistral.ai/admin/billing-usage/usage-limits)
 
-Mistral publishes account-specific limits in its console, so its built-in entry
-is intentionally very conservative. Copy the exact limits for your organization
-into the registry.
+The [provider research](research/providers-kimi.md) has the notes behind each
+figure. Cerebras is not built in because its free tier became a trial that needs a
+payment method.
 
 ## Guided onboarding and health
 
@@ -243,7 +317,7 @@ throttled, and a tool that encourages it is worse than useless.
 What IS legitimate, and what this tool does:
 
 - **many providers, one key each** — OpenRouter + Groq + Google AI Studio +
-  Cerebras + Mistral each publish their own limits; stacking across them is
+  NVIDIA + Mistral each set their own limits; stacking across them is
   entirely within the rules
 - **several keys a user genuinely holds** (personal + employer, org keys) —
   configured explicitly by the user, never generated or suggested
@@ -260,6 +334,14 @@ Therefore:
 
 ## Development
 
+To work on the code, link a checkout instead of installing the download:
+
+```sh
+git clone https://github.com/jhammant/free-llm-skill.git
+cd free-llm-skill
+npm link
+```
+
 Tests use fake providers only—no network and no real keys:
 
 ```sh
@@ -267,18 +349,3 @@ npm test
 ```
 
 The package is MIT licensed.
-
-## Codex skill
-
-The existing skill and CLI can also be used from Codex. After completing the
-CLI setup above, run this from the repository root:
-
-```bash
-mkdir -p "$HOME/.agents/skills"
-ln -s "$PWD/skill" "$HOME/.agents/skills/free-llm"
-```
-
-Start a new Codex conversation and invoke `$free-llm`. If the destination already
-exists, inspect it and move it aside before installing; do not overwrite another
-installation. The symlink tracks this checkout, so keep the checkout in place.
-This uses the same scripts and data rather than a renamed copy of the skill.

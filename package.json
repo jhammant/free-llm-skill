@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "test": "node --test",
-    "check:publishable": "! grep -rn '/Use[r]s/' --exclude-dir=.git --exclude-dir=node_modules --exclude='*.md' ."
+    "check:publishable": "! grep -rn '/Use[r]s/' --exclude-dir=.git --exclude=.git --exclude-dir=node_modules --exclude='*.md' ."
   },
   "repository": {
     "type": "git",
