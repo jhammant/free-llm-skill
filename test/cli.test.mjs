@@ -98,3 +98,53 @@ test('log returns the requested number of most recent attributed requests', asyn
   const entries = JSON.parse(stdout.text);
   assert.deepEqual(entries.map((entry) => entry.provider), ['b', 'c']);
 });
+
+function twoProviders(env) {
+  return validateConfig({
+    providers: ['one', 'two'].map((id) => ({
+      id,
+      baseUrl: `https://${id}.invalid/v1`,
+      apiKeyEnv: `${id.toUpperCase()}_KEY`,
+      limits: { rpm: 10, rpd: 100, tpm: null },
+      models: [`${id}/configured`],
+    })),
+    aliases: { fast: { one: 'one/configured', two: 'two/configured' } },
+  }, { env, source: 'test' });
+}
+
+async function modelsCommand(args, data, env = { ONE_KEY: 'not-real', TWO_KEY: 'not-real' }) {
+  const stdout = outputBuffer();
+  const stderr = outputBuffer();
+  const result = await runCli(['models', ...args], {
+    config: twoProviders(env),
+    env,
+    stdout,
+    stderr,
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ data }) }),
+  });
+  return { ids: result.models.map((model) => model.id), stdout: stdout.text, stderr: stderr.text };
+}
+
+test('models --free-only lists only models the provider serves for free', async () => {
+  const paid = { id: 'live/paid', pricing: { prompt: '1', completion: '1' } };
+
+  const some = await modelsCommand(['--provider', 'one', '--free-only'], [paid, { id: 'live/a:free' }]);
+  const none = await modelsCommand(['--provider', 'one', '--free-only'], [paid]);
+  const noneAnywhere = await modelsCommand(['--free-only', '--json'], [paid]);
+
+  assert.deepEqual(some.ids, ['live/a:free']);
+  assert.deepEqual(none.ids, []);
+  assert.equal(none.stdout, 'None\n');
+  assert.deepEqual(JSON.parse(noneAnywhere.stdout), []);
+});
+
+test('models --provider never answers with another provider', async () => {
+  const fallback = await modelsCommand(['--provider', 'one'], []);
+  const keyless = await modelsCommand(['--provider', 'one', '--free-only'], [], { TWO_KEY: 'not-real' });
+
+  assert.deepEqual(fallback.ids, ['fast', 'one/configured']);
+  assert.doesNotMatch(fallback.stdout, /two/);
+  assert.deepEqual(keyless.ids, []);
+  assert.match(keyless.stderr, /No key is set: ONE_KEY/);
+  await assert.rejects(modelsCommand(['--provider', 'three'], []), /Unknown configured provider "three"/);
+});

@@ -406,15 +406,19 @@ export async function runCli(argv, options = {}) {
     // is a hypothesis: providers retire free models constantly, and a stale
     // name fails at request time rather than here where it is cheap to see.
     const only = parsed.options.provider;
-    const usable = configured.config.providers.filter(
-      (pr) => pr.apiKey && (!only || pr.id === only),
-    );
+    const freeOnly = parsed.options['free-only'] === true;
+    const selected = configured.config.providers.filter((pr) => !only || pr.id === only);
+    if (only && selected.length === 0) throw new Error(`Unknown configured provider "${only}"`);
+    const usable = selected.filter((pr) => pr.apiKey);
+    if ((only || freeOnly) && usable.length === 0) {
+      stderr.write(`No key is set: ${selected.map((pr) => pr.apiKeyEnv).join(', ')}\n`);
+    }
     const live = (await Promise.all(usable.map((pr) => fetchLiveModels(pr, options)))).filter(Boolean);
     const rows = live.flatMap(({ provider, models: ms, note }) =>
       note && ms.length === 0
         ? [{ id: `(${note})`, provider, free: '', contextLength: '' }]
         : ms
-            .filter((m) => !parsed.options['free-only'] || m.free)
+            .filter((m) => !freeOnly || m.free)
             .map((m) => ({ id: m.id, provider, free: m.free ? 'free' : 'paid', contextLength: m.contextLength ?? '' })),
     );
     if (rows.length > 0) {
@@ -428,7 +432,9 @@ export async function runCli(argv, options = {}) {
         ]);
       return { exitCode: 0, models: rows };
     }
-    const models = listModels(configured.config);
+    // The configured list does not say what a model costs, so it cannot answer
+    // --free-only. An empty answer is right there; a guess could cost money.
+    const models = freeOnly ? [] : listModels({ ...configured.config, providers: selected });
     if (parsed.options.json) {
       writeJson(stdout, models);
     } else {
