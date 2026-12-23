@@ -81,7 +81,7 @@
       },
       "limitConfidence": {
         "rpm": "verified",
-        "rpd": "verified"
+        "rpd": "unverified"
       },
       "trainsOnYourData": false,
       "note": "neuron budget shared across models/task types; hard daily stop"

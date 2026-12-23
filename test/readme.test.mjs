@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -88,6 +89,55 @@ test('the README install and skill commands work from an empty home folder', asy
   }
 });
 
+for (const shell of ['/bin/zsh', '/bin/bash']) {
+  test(`the setup lines work when copied into ${shell} and keep the key out of history`, {
+    skip: !existsSync(shell),
+  }, async (t) => {
+    // Arrange: an interactive shell with its default settings and a stand-in command.
+    const home = await scratch(t);
+    const key = 'gsk-not-a-real-key';
+    const setup = [...section('## Install').split('\n### ')[0].matchAll(/```sh\n([\s\S]*?)```/g)]
+      .slice(1)
+      .map((match) => match[1])
+      .join('')
+      .replace(/^(read .*)$/m, `$1\n${key}`)
+      .replaceAll('<paste key here>', key);
+    const input = [
+      'free-llm() { echo "ran<$*> key<$GROQ_API_KEY>"; }',
+      setup + 'sh -c \'echo "exported<$GROQ_API_KEY>"\'',
+      'echo history-starts; fc -ln -100; echo history-ends',
+      'exit',
+      '',
+    ].join('\n');
+
+    // Act
+    const { stdout } = spawnSync(shell, shell.endsWith('zsh') ? ['-fi'] : ['--norc', '-i'], {
+      cwd: home,
+      env: { HOME: home, PATH: '/usr/bin:/bin', TERM: 'dumb' },
+      input,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+
+    // Assert
+    assert.ok(stdout.includes('ran<add groq> key<>'), stdout);
+    assert.ok(stdout.includes(`ran<check> key<${key}>`), stdout);
+    assert.ok(stdout.includes(`ran<serve> key<${key}>`), stdout);
+    assert.ok(stdout.includes(`exported<${key}>`), stdout);
+    const history = stdout.slice(stdout.lastIndexOf('history-starts'), stdout.lastIndexOf('history-ends'));
+    assert.ok(history.includes('free-llm add groq'), 'the shell kept no history to check');
+    assert.ok(!history.includes(key), 'the key is in the shell history');
+  });
+}
+
+test('no command to copy has a comment behind it, because zsh passes it on as arguments', () => {
+  for (const text of [readme, skill]) {
+    for (const [, commands] of text.matchAll(/```(?:sh|bash)\n([\s\S]*?)```/g)) {
+      assert.doesNotMatch(commands, /^[^$\n]*\S[ \t]+#/m);
+    }
+  }
+});
+
 test('the skill commands leave a linked checkout alone once the old link is removed', async (t) => {
   for (const [heading, folder] of [
     ['### Use it as a Claude Code skill', '.claude'],
@@ -158,6 +208,15 @@ test('the README limits table matches the built-in catalogue and marks unconfirm
     }),
   ]);
   assert.deepEqual(rows, expected);
+});
+
+test('a daily allowance in Neurons is not passed off as a confirmed number of requests', async () => {
+  const cloudflare = DEFAULT_CONFIG.providers.find((provider) => provider.id === 'cloudflare');
+  const mirror = JSON.parse(await readFile(join(root, 'data', 'providers.json'), 'utf8'))
+    .providers.find((provider) => provider.id === 'cloudflare');
+
+  assert.equal(cloudflare.limitConfidence.rpd, 'unverified');
+  assert.deepEqual(mirror.limitConfidence, cloudflare.limitConfidence);
 });
 
 test('check:publishable ignores git worktree metadata but still finds a private path', async (t) => {

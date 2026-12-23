@@ -31,11 +31,26 @@ free-llm check
 npm 12 and later need `--allow-remote=root` to install from a web address.
 
 `check` lists every provider and skips the ones you have no key for yet. Add a
-key, then start the proxy:
+key. This opens the key page and tests the key you paste, but does not save it:
 
 ```sh
-free-llm add groq                      # opens the key page, tests the key you paste
-export GROQ_API_KEY='<paste key here>' # put this in your shell profile too
+free-llm add groq
+```
+
+Then give the key to this terminal window. Run this line, paste the key and press
+Enter. Nothing shows as you paste, and the key stays out of your shell history:
+
+```sh
+read -rs GROQ_API_KEY && export GROQ_API_KEY
+```
+
+That lasts until you close the window. To keep the key for later, open your shell
+profile (`~/.zshrc` on a Mac) in an editor and add
+`export GROQ_API_KEY='<your key>'` there. Don't type that line at the prompt.
+
+Now start the proxy:
+
+```sh
 free-llm check
 free-llm serve
 ```
@@ -113,7 +128,7 @@ The server binds to `127.0.0.1:8080` by default:
 ```text
 free-llm serve [--port 8080] [--host 127.0.0.1]
 free-llm status [--json]
-free-llm models [--json]
+free-llm models [--free-only] [--provider <id>] [--json]
 free-llm log [--limit n] [--json]
 free-llm check [--json]
 free-llm add <provider> [--no-open] [--json]
@@ -171,7 +186,7 @@ documentation on 27 July 2026. **Unverified** means it was not confirmed there.
 | GroqCloud | `groq` | `GROQ_API_KEY` | 30 | 1,000 | 6,000 (unverified) |
 | NVIDIA NIM | `nvidia` | `NVIDIA_API_KEY` | 40 (unverified) | 100 (assumed) | — |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | 20 (unverified) | 50 (unverified) | — |
-| Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_TOKEN` | 300 | 10,000 | — |
+| Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_TOKEN` | 300 | 10,000 (unverified) | — |
 | GitHub Models | `github-models` | `GITHUB_TOKEN` | 15 | 150 | 8 (unverified) |
 | Google AI Studio | `gemini` | `GOOGLE_AI_API_KEY` | 5 (assumed) | 100 (assumed) | — |
 | Z.AI / Zhipu GLM | `zai` | `ZAI_API_KEY` | 5 (assumed) | 100 (assumed) | — |
@@ -193,7 +208,10 @@ documentation on 27 July 2026. **Unverified** means it was not confirmed there.
 - **Cloudflare:** write this entry by hand too. `free-llm add` cannot test the key
   without your account id, so it saves nothing. Set `baseUrl` to
   `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`. The free
-  allowance is 10,000 Neurons a day, a unit of compute rather than requests.
+  allowance is [10,000 Neurons a day](https://developers.cloudflare.com/workers-ai/platform/pricing/),
+  a unit of compute rather than requests. The built-in 10,000 requests a day is not
+  a Cloudflare limit, and the Neurons can run out long before it. The Workers Paid
+  plan charges for use above the allowance, so set a much lower `rpd` there.
 - **GitHub Models and Mistral:** the built-in TPM is too small for any request to
   fit. Set `tpm` to your account's figure, or to `null` if it has none.
 - **Accounts with credit or a card:** whichever provider you add, check that the
