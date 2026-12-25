@@ -13,6 +13,22 @@ description: >-
 Use `free-llm` as a proxy and scheduler. Do not recreate `ask` or `batch`
 workflows; drive those through `local-llm` or another OpenAI-compatible client.
 
+## Install the command
+
+If `free-llm` is not found, ask the user before installing it. It needs Node 18
+or newer:
+
+```sh
+npm install -g --allow-remote=root https://github.com/jhammant/free-llm-skill/archive/refs/heads/main.tar.gz
+```
+
+The user then adds each key with `free-llm add <provider>` in their own terminal,
+where the key stays hidden. Never ask for a key in the conversation. Do not suggest
+`add` for OpenRouter, where it can test and save a paid model, or for Cloudflare,
+where it cannot work without an account id. `add --all` includes both. The
+[configuration notes](https://github.com/jhammant/free-llm-skill#configuration)
+show how to write those entries by hand.
+
 ## Inspect before routing work
 
 Run:
@@ -41,9 +57,10 @@ fields such as tools, response formats, and reasoning effort.
 ## Choose appropriate work
 
 Prefer this pool for many independent, retryable, delay-tolerant items. Expect
-roughly 60–150 requests/minute across five configured free tiers: useful for
-overnight batch, not real-time scale. Free-tier quality varies substantially, so
-retain `x-free-llm-provider` and `x-free-llm-model` with each result.
+roughly 60–150 requests/minute across five configured free tiers (an estimate,
+not a measurement): useful for overnight batch, not real-time scale. Free-tier
+quality varies substantially, so retain `x-free-llm-provider` and
+`x-free-llm-model` with each result.
 
 On bad or inconsistent rows, inspect:
 

@@ -68,7 +68,8 @@ export const DEFAULT_CONFIG = Object.freeze({
       apiKeyEnv: "CLOUDFLARE_API_TOKEN",
       models: Object.freeze(["*"]),
       limits: Object.freeze({ rpm: 300, rpd: 10000, tpm: null }),
-      limitConfidence: Object.freeze({ rpm: "verified", rpd: "verified" }),
+      // Cloudflare publishes 10,000 Neurons a day, not 10,000 requests.
+      limitConfidence: Object.freeze({ rpm: "verified", rpd: "unverified" }),
       trainsOnYourData: false,
       note: "neuron budget shared across models/task types; hard daily stop",
     }),
